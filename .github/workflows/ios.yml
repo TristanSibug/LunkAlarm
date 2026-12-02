@@ -1,7 +1,7 @@
 name: Native iOS app
 on:
   push:
-    branches: [main, ios/about-test, fixes/alarm-order-queue]
+    branches: [main, ios/about-test]
     paths: ['ios/**', '.github/workflows/ios.yml']
   pull_request:
     paths: ['ios/**', '.github/workflows/ios.yml']
@@ -25,7 +25,7 @@ jobs:
     env:
       BUILD_ONLY: ${{ inputs.build_only == true || contains(github.event.head_commit.message, '[build-only]') || contains(github.event.head_commit.message, '[ios-build-only]') }}
       EDITING_CHECKS: ${{ inputs.editing_checks == true || contains(github.event.head_commit.message, '[alarm-editing-checks]') }}
-    runs-on: ${{ github.ref_name == 'fixes/alarm-order-queue' && 'macos-26' || 'macos-15-intel' }}
+    runs-on: macos-15-intel
     timeout-minutes: 50
     permissions:
       contents: write
@@ -84,7 +84,7 @@ jobs:
           set -o pipefail
           test_selection=()
           if [ "$EDITING_CHECKS" = "true" ]; then
-            for test_name in testFirstSheetEditsSavedAlarmTimeWithoutCreatingAnotherAlarm testDuplicatesPreserveClockOrderAndToggleTheTappedAlarm testMinuteWheelWrapsInBothDirectionsAndKeepsSavedValue testAboutPageHoldsClockControlsAndReturnsToClock testSmartDuplicateCreatesOffsetAlarmWithTestsOnOriginalOnly; do
+            for test_name in testFirstSheetEditsSavedAlarmTimeWithoutCreatingAnotherAlarm testDuplicatesPreserveClockOrderAndToggleTheTappedAlarm testTwoQueuedAlarmsFinishExactlyOneSetEach testMinuteWheelWrapsInBothDirectionsAndKeepsSavedValue testAboutPageHoldsClockControlsAndReturnsToClock testSmartDuplicateCreatesOffsetAlarmWithTestsOnOriginalOnly; do
               test_selection+=("-only-testing:LunkAlarmUITests/AlarmInteractionTests/$test_name")
             done
           fi
@@ -136,7 +136,7 @@ jobs:
           mkdir -p artifacts/unsigned/Payload
           cp -R artifacts/ios-device/Build/Products/Release-iphoneos/LunkAlarm.app artifacts/unsigned/Payload/
           cd artifacts/unsigned
-          zip -qr ../../LunkAlarm-iOS-2.0-unsigned.ipa Payload
+          zip -qr ../../LunkAlarm-iOS-2.0.1-unsigned.ipa Payload
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -144,7 +144,7 @@ jobs:
           path: |
             LunkAlarm-iOS-source.zip
             LunkAlarm-iOS-Simulator.zip
-            LunkAlarm-iOS-2.0-unsigned.ipa
+            LunkAlarm-iOS-2.0.1-unsigned.ipa
             artifacts/ios-clock.png
             ios-build.log
             ios-device-build.log

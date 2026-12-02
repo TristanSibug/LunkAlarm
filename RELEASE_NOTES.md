@@ -1,16 +1,16 @@
-# LunkAlarm 2.0 — App Icons and Refreshed Themes
+# LunkAlarm 2.0.1 — Alarm Ordering and Wake-up Tests
 
-Choose how LunkAlarm looks in the app and on your Home Screen. Swipe down from the big clock to open About, then use **Theme** for the app’s colors or **App icon** to preview and pick one of 18 bell icons. The two settings are independent on Android and iOS.
+This update keeps alarm cards in clock order after duplication and makes sure each alarm gets its own wake-up test set when it rings.
 
 ### What's changed
 
-- **Cobalt & Coral** swaps its original card and switch colors. Alarm cards are coral, and enabled switches are navy.
-- **Heritage** uses its oxblood red for text and interface icons.
-- **Midnight Cherry** uses blue for alarm names and enabled switches.
-- **iOS** saves the alarm time as one selection when the minute wheel wraps backward from 00 to 59.
+- **Alarm list** · Cards sort by the time they display. A 4:00 AM card stays above a 9:00 AM card, even when the 9:00 AM alarm will ring first.
+- **Alarm switches** · Each switch controls its own alarm after adding, duplicating, or editing cards.
+- **Wake-up tests** · An alarm with tests starts one set per firing. Recovery alerts and repeated system callbacks stay with the same set. A duplicate can start its own set when it rings with tests enabled.
+- **Smart Duplicate** · Choose **Original only** to keep wake-up tests on the first alarm in the group.
 
 ### Downloads
 
-- **Android** · Install the attached `LunkAlarm-Android-2.0.apk` over the permanently signed 1.10.4 APK to keep your alarms, timers, and settings.
-- **iOS** · Sign and install the attached `LunkAlarm-iOS-2.0-unsigned.ipa` using your usual sideloading method.
+- **Android** · Install the attached `LunkAlarm-Android-2.0.1.apk` over your permanently signed 2.0 installation to keep your alarms, timers, and settings.
+- **iOS** · Sign and install the attached `LunkAlarm-iOS-2.0.1-unsigned.ipa` using your usual sideloading method.
 - **Website** · [Open LunkAlarm in your browser](https://alarm.tjesibug.online).
