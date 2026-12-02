@@ -1,7 +1,7 @@
 # Native Android build
 
 Status: **success**  
-Commit: `e2e83ac74fcb6921e3aebddebbe7589a1cb8f7e4`  
-[Build and APK](https://github.com/TristanSibug/LunkAlarm/actions/runs/45173080344)
+Commit: `f1d6e29cb0ceb15c22a0c20ac990314347f0d686`  
+[Build and APK](https://github.com/TristanSibug/LunkAlarm/actions/runs/46885690660)
 
 This branch contains generated reports and emulator previews only. Android source is on main under android/.
