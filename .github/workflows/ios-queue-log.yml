@@ -29,3 +29,20 @@ jobs:
                   detail = line[:480].replace("%", "%25").replace("\r", "%0D")
                   print(f"::warning title=Previous simulator startup::{detail}")
           PY
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: '46878012350'
+          github-token: ${{ github.token }}
+          name: ios-queue-verification
+          path: verified-build
+      - name: Confirm both XCTest cases ran and passed
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          log = next(Path("verified-build").rglob("ios-queue-test.log"))
+          lines = log.read_text().splitlines()
+          for name in ("testDuplicatesPreserveClockOrderAndToggleTheTappedAlarm", "testTwoQueuedAlarmsFinishExactlyOneSetEach"):
+              match = next(line for line in lines if "Test Case '" in line and name in line and " passed " in line)
+              print(f"::warning title=Verified XCTest result::{match.strip()}")
+          assert "** TEST SUCCEEDED **" in lines
+          PY
