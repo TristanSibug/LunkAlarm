@@ -108,6 +108,23 @@ final class AlarmInteractionTests: XCTestCase {
         XCTAssertFalse(app.buttons["Edit Timer"].exists)
         XCTAssertTrue(app.staticTexts["No alarms or timers yet. Tap + to add one."].exists)
     }
+    @MainActor func testTwoQueuedAlarmsFinishExactlyOneSetEach() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-queued-alarms"]
+        app.launch()
+        for sound in ["First alarm sound", "Second alarm sound"] {
+            XCTAssertTrue(app.staticTexts[sound].waitForExistence(timeout: 12))
+            let problem = app.staticTexts["mathProblem"]
+            XCTAssertTrue(problem.waitForExistence(timeout: 5))
+            let operands = problem.label.split(separator: "+").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            XCTAssertEqual(operands.count, 2)
+            for digit in String(operands.reduce(0, +)) { app.buttons[String(digit)].tap() }
+        }
+        XCTAssertTrue(app.descendants(matching: .any)["alarmSwipeHint"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["mathProblem"].exists)
+        app.swipeUp(velocity: .fast)
+        XCTAssertTrue(app.staticTexts["No alarms or timers yet. Tap + to add one."].waitForExistence(timeout: 5))
+    }
     @MainActor func testMathTimeoutResetsProgressAndEnablesSound() {
         let app = launch(mathAlarm: true)
         let problem = app.staticTexts["mathProblem"]

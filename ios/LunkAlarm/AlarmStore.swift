@@ -54,6 +54,16 @@ final class AlarmStore {
                 ringtoneID: "classic-beep", soundFilename: "classic-beep.wav", soundName: "Classic Beep",
                 typing: false, mathCount: 3, status: .needsChallenge)]
         }
+        if uiTesting && ProcessInfo.processInfo.arguments.contains("--ui-queued-alarms") {
+            let now = Date()
+            var first = AlarmRecord(target: now.addingTimeInterval(-2), isTimer: true,
+                ringtoneID: "classic-beep", soundFilename: "classic-beep.wav", soundName: "First alarm sound",
+                typing: false, mathCount: 1, status: .needsChallenge)
+            first.mathTimeLimit = 15
+            var second = first
+            second.id = UUID(); second.target = now.addingTimeInterval(-1); second.soundName = "Second alarm sound"
+            state.alarms = [first, second]
+        }
         if uiTesting && ProcessInfo.processInfo.arguments.contains("--ui-typing-alarm") {
             var alarm = AlarmRecord(target: Date().addingTimeInterval(-1), isTimer: true,
                 ringtoneID: "classic-beep", soundFilename: "classic-beep.wav", soundName: "Classic Beep",
