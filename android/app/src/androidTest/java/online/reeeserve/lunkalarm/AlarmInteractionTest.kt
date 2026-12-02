@@ -69,11 +69,22 @@ class AlarmInteractionTest {
         rule.runOnIdle {
             assertTrue(controller.save(draft.copy(timer = true, seconds = 120)))
             val record = repo.state.value.alarms.single()
-            controller.scheduler.cancel(record.id); controller.trigger(record.id)
+            deliver(record.id)
             AlarmService.start(context); context.startActivity(RingingActivity.intent(context))
         }
         rule.waitUntil(10000) { repo.state.value.session?.opened == true }
         rule.onNodeWithTag("ringing-screen").assertExists()
+    }
+    private fun deliver(id: String) {
+        controller.scheduler.cancel(id)
+        repo.update { state ->
+            state.copy(alarms = state.alarms.map { alarm ->
+                if (alarm.id == id) alarm.copy(target = System.currentTimeMillis(),
+                    elapsedTarget = if (alarm.draft.timer) SystemClock.elapsedRealtime() else 0)
+                else alarm
+            })
+        }
+        controller.trigger(id)
     }
     @Test fun a_realAlarmFiresInDozeAfterLeavingAppAndTimerIsRemovedAfterStop() {
         rule.runOnIdle { assertTrue(controller.save(AlarmDraft(timer = true, seconds = 5, volume = .2f))) }
@@ -174,6 +185,23 @@ class AlarmInteractionTest {
         rule.onNodeWithText("Theme").assertDoesNotExist()
         rule.onNodeWithTag("open-about").performClick()
         rule.onNodeWithTag("about-page").assertIsDisplayed()
+    }
+
+    @Test fun b_duplicatesPreserveClockOrderAndToggleTheTappedAlarm() {
+        val now = System.currentTimeMillis()
+        val nine = AlarmRecord(draft = AlarmDraft(name = "Nine", hour = 9), target = now + 60_000, enabled = false)
+        val four = AlarmRecord(draft = AlarmDraft(name = "Four", hour = 4), target = now + 86_400_000, enabled = false)
+        rule.runOnIdle { repo.update { it.copy(alarms = listOf(nine, four)) } }
+        rule.onNodeWithTag("view-alarms").performClick()
+        rule.onNodeWithTag("options-${nine.id}").performClick()
+        rule.onNodeWithText("Duplicate").performClick()
+        rule.waitUntil { repo.state.value.alarms.size == 3 }
+        val fourRow = rule.onNodeWithTag("alarm-${four.id}").fetchSemanticsNode().boundsInRoot
+        val nineRow = rule.onNodeWithTag("alarm-${nine.id}").fetchSemanticsNode().boundsInRoot
+        assertTrue(fourRow.top < nineRow.top)
+        rule.onNodeWithTag("enabled-${four.id}").performClick()
+        assertTrue(repo.state.value.alarms.single { it.id == four.id }.enabled)
+        assertTrue(repo.state.value.alarms.filter { it.id != four.id }.none { it.enabled })
     }
 
     @Test fun b_launcherIconChangesIndependentlyOfTheme() {
@@ -284,11 +312,17 @@ class AlarmInteractionTest {
     }
     @Test fun h_queuedAlarmStartsItsTestsWithoutReopeningActivity() {
         mission(AlarmDraft(mathCount = 1, mathSeconds = 15, volume = .2f))
+        val original = repo.state.value.alarms.single()
+        val originalSession = repo.state.value.session
         var second = ""
         rule.runOnUiThread {
-            assertTrue(controller.save(AlarmDraft(timer = true, seconds = 120, mathCount = 1, mathSeconds = 15, tone = "soft-chime", volume = .2f)))
+            controller.trigger(original.id)
+            assertEquals(originalSession, repo.state.value.session)
+            assertTrue(controller.duplicate(original))
             second = repo.state.value.alarms.first { !it.active }.id
-            controller.scheduler.cancel(second); controller.trigger(second)
+            deliver(second)
+            controller.trigger(second)
+            assertEquals(originalSession, repo.state.value.session)
         }
         val first = repo.state.value.session!!.challenge
         (first.left + first.right).toString().forEach { rule.onNodeWithTag("key-$it").performScrollTo().performClick() }
@@ -298,6 +332,22 @@ class AlarmInteractionTest {
         (next.left + next.right).toString().forEach { rule.onNodeWithTag("key-$it").performScrollTo().performClick() }
         rule.waitUntil(8000) { repo.state.value.session == null }
         assertTrue(repo.state.value.alarms.isEmpty())
+    }
+
+    @Test fun h_staleDeliveryCannotRestartACompletedRepeat() {
+        rule.runOnIdle {
+            assertTrue(controller.save(AlarmDraft(days = (1..7).toSet(), mathCount = 1, volume = .2f)))
+            val id = repo.state.value.alarms.single().id
+            deliver(id)
+            assertTrue(controller.opened())
+            val challenge = repo.state.value.session!!.challenge
+            val answer = (challenge.left + challenge.right).toString()
+            assertEquals(AnswerResult.CORRECT, controller.submit(answer, typing = false))
+            assertTrue(controller.finish())
+            assertNotNull(repo.state.value.alarms.singleOrNull { it.id == id && it.enabled && !it.active })
+            controller.trigger(id)
+            assertNull(repo.state.value.session)
+        }
     }
 
     @Test fun i_adjustingPreviewVolumeDoesNotStopPreview() {

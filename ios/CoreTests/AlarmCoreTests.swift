@@ -399,6 +399,63 @@ final class AlarmCoreTests: XCTestCase {
         state.alarms[0].durationSeconds = 0
         XCTAssertThrowsError(try state.validated())
     }
+    func testListOrderFollowsDisplayedTimeRatherThanNextOccurrence() throws {
+        let now = Date()
+        var nine = AlarmRecord(target: now, isTimer: false, ringtoneID: "siren", soundFilename: "siren.wav", soundName: "Siren", typing: false, mathCount: 0)
+        nine.clockHour = 9
+        nine.clockMinute = 0
+        var four = nine
+        four.id = UUID()
+        four.target = now.addingTimeInterval(86_400)
+        four.clockHour = 4
+        let copy = try four.duplicated(now: now)
+        var timer = nine
+        timer.id = UUID()
+        timer.isTimer = true
+        let records = [nine, four, copy, timer]
+        XCTAssertEqual(AlarmRecord.listOrder(records, timers: false).map(\.id), [four.id, copy.id, nine.id])
+        XCTAssertEqual(AlarmRecord.listOrder(records, timers: true).map(\.id), [timer.id])
+    }
+
+    func testPrimaryAndRecoveryAlertsQueueOneSessionForEachAlarm() throws {
+        let now = Date()
+        var first = AlarmRecord(target: now, isTimer: false, ringtoneID: "siren", soundFilename: "siren.wav", soundName: "Siren", typing: true, mathCount: 0)
+        first.nativePrimaryID = UUID()
+        first.challengeAlarmIDs = [UUID(), UUID()]
+        let oldAlerts = Set(first.nativeAlarmIDs)
+        let detected = AlarmReconciliation.reconcile([first], systemIDs: oldAlerts, stoppedIDs: [], now: now, alertingIDs: oldAlerts)
+        XCTAssertEqual(detected.map(\.status), [.needsChallenge])
+        XCTAssertEqual(AlarmReconciliation.nextPending(detected, savedOwner: nil, alertingIDs: oldAlerts)?.id, first.id)
+
+        var copy = try first.duplicated(now: now)
+        XCTAssertNil(copy.nativePrimaryID)
+        XCTAssertNil(copy.challengeAlarmIDs)
+        copy.target = now.addingTimeInterval(-60)
+        copy.nativePrimaryID = UUID()
+        let bothAlerts = oldAlerts.union(copy.nativeAlarmIDs)
+        let queued = AlarmReconciliation.reconcile(detected + [copy], systemIDs: bothAlerts, stoppedIDs: [], now: now, alertingIDs: bothAlerts)
+        XCTAssertEqual(AlarmReconciliation.nextPending(queued, savedOwner: first.id, alertingIDs: bothAlerts)?.id, first.id)
+
+        var rearmed = first
+        rearmed.target = now.addingTimeInterval(86_400)
+        rearmed.nativePrimaryID = UUID()
+        rearmed.challengeAlarmIDs = nil
+        let afterCompletion = AlarmReconciliation.reconcile([rearmed, queued[1]], systemIDs: bothAlerts.union(rearmed.nativeAlarmIDs),
+                                                             stoppedIDs: [], now: now, alertingIDs: bothAlerts)
+        XCTAssertEqual(afterCompletion.first?.status, .scheduled)
+        XCTAssertEqual(AlarmReconciliation.nextPending(afterCompletion, savedOwner: nil, alertingIDs: bothAlerts)?.id, copy.id)
+        XCTAssertNil(AlarmReconciliation.nextPending([rearmed], savedOwner: nil, alertingIDs: oldAlerts))
+    }
+
+    func testUnscheduledAlarmCannotCreateWakeTestsJustByPassingItsTime() {
+        let now = Date()
+        let alarm = AlarmRecord(target: now.addingTimeInterval(-60), isTimer: false, ringtoneID: "siren",
+                                soundFilename: "siren.wav", soundName: "Siren", typing: true, mathCount: 0, status: .notScheduled)
+        let records = AlarmReconciliation.reconcile([alarm], systemIDs: [], stoppedIDs: [], now: now)
+        XCTAssertEqual(records.first?.status, .notScheduled)
+        XCTAssertNil(AlarmReconciliation.nextPending(records, savedOwner: nil, alertingIDs: []))
+    }
+
     func testSystemRecoveryKeepsTimerUntilTestsCompleteAfterUnsuccessfulUnlock() {
         let now = Date()
         var timer = AlarmRecord(target: now.addingTimeInterval(-30), isTimer: true, ringtoneID: "siren", soundFilename: "siren.wav", soundName: "Siren", typing: false, mathCount: 2)

@@ -12,7 +12,7 @@ struct SavedAlarmsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Button(action: returnToClock) { Label("Clock", systemImage: "chevron.down") }
                     .buttonStyle(.plain).foregroundStyle(store.theme.muted)
-                if store.orderedAlarms.isEmpty {
+                if store.state.alarms.isEmpty {
                     Text("Alarms & timers").font(.system(size: 30, weight: .bold)).accessibilityIdentifier("savedAlarmsTitle")
                     Text("No alarms or timers yet. Tap + to add one.").foregroundStyle(store.theme.muted).padding(.vertical, 40)
                 }
@@ -40,10 +40,10 @@ struct SavedAlarmsView: View {
         }
     }
     @ViewBuilder private func alarmSection(timer: Bool) -> some View {
-        let alarms = store.orderedAlarms.filter { $0.isTimer == timer }
+        let alarms = AlarmRecord.listOrder(store.state.alarms, timers: timer)
         if !alarms.isEmpty {
             Text(timer ? "Timers" : "Alarms").font(.system(size: 30, weight: .bold)).accessibilityIdentifier(timer ? "timersTitle" : "savedAlarmsTitle")
-            if let next = alarms.first(where: { $0.isEnabled && $0.status != .notScheduled }) {
+            if let next = alarms.filter({ $0.isEnabled && $0.status == .scheduled }).min(by: { $0.target < $1.target }) {
                 Text("Next " + (timer ? "timer " : "alarm ") + next.target.formatted(date: .abbreviated, time: .shortened)).font(.system(size: 14)).foregroundStyle(store.theme.muted)
             }
             ForEach(alarms) { alarm in
@@ -55,13 +55,12 @@ struct SavedAlarmsView: View {
         guard canChange(alarm), Date().timeIntervalSince(lastSwipe) > 0.3 else { return }
         edit(alarm)
     }
-    private func canChange(_ alarm: AlarmRecord) -> Bool { !store.saving && !store.readOnly && store.ringing?.id != alarm.id }
-    private var nextLabel: String {
-        guard let alarm = store.orderedAlarms.first(where: { $0.isEnabled && $0.status != .notScheduled }) else { return "No upcoming alarms" }
-        return "Next alarm " + alarm.target.formatted(date: .abbreviated, time: .shortened)
+    private func canChange(_ alarm: AlarmRecord) -> Bool {
+        !store.saving && !store.readOnly && store.ringing?.id != alarm.id && alarm.status != .needsChallenge
     }
     private func alarmCard(_ alarm: AlarmRecord) -> some View {
         let theme = store.theme.alarmCardTheme
+        let id = alarm.id
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 10) {
                 Button { openEditor(alarm) } label: {
@@ -93,11 +92,15 @@ struct SavedAlarmsView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Edit \(alarm.accessibleName)")
                     .accessibilityIdentifier("editAlarm-\(alarm.id)")
-                    .disabled(store.saving || store.readOnly || store.ringing?.id == alarm.id)
+                    .disabled(!canChange(alarm))
                 if !alarm.isTimer {
-                Toggle("Enabled", isOn: Binding(get: { alarm.isEnabled }, set: { value in Task { await store.setEnabled(alarm, value) } }))
-                    .labelsHidden().tint(theme.accent2).disabled(store.saving || store.readOnly || store.ringing?.id == alarm.id)
+                    Toggle("Enabled", isOn: Binding(
+                        get: { store.state.alarms.first { $0.id == id }?.isEnabled ?? false },
+                        set: { value in Task { await store.setEnabled(id, value) } }
+                    ))
+                    .id(id).labelsHidden().tint(theme.accent2).disabled(!canChange(alarm))
                     .accessibilityLabel("Enable \(alarm.accessibleName)")
+                    .accessibilityIdentifier("alarmEnabled-\(id)")
                 }
             }
             HStack(spacing: 8) {
@@ -137,7 +140,7 @@ struct SavedAlarmsView: View {
                     }
                 } label: { Image(systemName: "ellipsis").foregroundStyle(theme.text).frame(width: 44, height: 30) }
                     .menuOrder(.fixed)
-                    .disabled(store.saving || store.readOnly || store.ringing?.id == alarm.id)
+                    .disabled(!canChange(alarm))
                     .accessibilityLabel("Options for \(alarm.accessibleName)")
             }
             if alarm.status == .notScheduled && alarm.isEnabled {

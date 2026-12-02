@@ -21,6 +21,7 @@ final class AlarmStore {
     private var systemIDs = Set<UUID>()
     private var alertingIDs = Set<UUID>()
     private var isActive = false
+    private var refreshAfterSave = false
     private var isUITesting = false
     private let hasSavedStateAtLaunch: Bool
     private var muteOnReturn = false
@@ -83,10 +84,20 @@ final class AlarmStore {
             timer.target = Date().addingTimeInterval(1800)
             state.alarms = [routine, timer]
         }
+        if uiTesting && ProcessInfo.processInfo.arguments.contains("--ui-alarm-order") {
+            let now = Date()
+            var nine = AlarmRecord(target: now.addingTimeInterval(60), isTimer: false,
+                ringtoneID: "classic-beep", soundFilename: "classic-beep.wav", soundName: "Classic Beep",
+                typing: false, mathCount: 0)
+            nine.name = "Nine"; nine.clockHour = 9; nine.clockMinute = 0; nine.enabled = false
+            var four = nine
+            four.id = UUID(); four.name = "Four"; four.clockHour = 4
+            four.target = now.addingTimeInterval(86_400)
+            state.alarms = [nine, four]
+        }
         #endif
     }
     var theme: AlarmTheme { AlarmTheme.find(state.settings.themeID) }
-    var orderedAlarms: [AlarmRecord] { state.alarms.sorted { $0.target < $1.target } }
     var selectedSound: (name: String, filename: String)? {
         if let tone = RingtoneCatalog.tones.first(where: { $0.id == state.settings.ringtoneID }) {
             return (tone.name, tone.filename)
@@ -121,12 +132,12 @@ final class AlarmStore {
     func addAlarm(soundCheck: Bool = false, replacing id: UUID? = nil) async -> Bool {
         guard !readOnly, !saving, id == nil || ringing?.id != id else { return false }
         saving = true
-        defer { saving = false }
+        defer { finishSaving() }
         do {
             guard let selectedSound, SoundService.url(filename: selectedSound.filename) != nil else { throw NativeAlarmError.soundUnavailable }
             let settings = state.settings
             let original = id.flatMap { id in state.alarms.first { $0.id == id } }
-            if id != nil && original == nil { return false }
+            if id != nil && (original == nil || original?.status == .needsChallenge) { return false }
             let target = soundCheck ? Date().addingTimeInterval(5) : settings.mode == .time
                 ? try AlarmRoutine.next(hour: settings.hour, minute: settings.minute, days: settings.repeatDays ?? Array(1...7))
                 : try AlarmScheduling.countdown(seconds: settings.durationSeconds)
@@ -164,17 +175,18 @@ final class AlarmStore {
         state.settings = settings; message = nil; errorMessage = nil
     }
     func duplicate(_ alarm: AlarmRecord) async {
-        guard !readOnly, !saving else { return }
+        guard !readOnly, !saving, let alarm = state.alarms.first(where: { $0.id == alarm.id }),
+              alarm.status != .needsChallenge, ringing?.id != alarm.id else { return }
         saving = true
-        defer { saving = false }
+        defer { finishSaving() }
         do { _ = await persistDefinition(try alarm.duplicated(), replacing: nil) }
         catch { errorMessage = error.localizedDescription }
     }
     func smartDuplicate(_ id: UUID, count: Int, intervalMinutes: Int, copyTests: Bool) async -> Bool {
         guard !readOnly, !saving, ringing?.id != id,
-              let alarm = state.alarms.first(where: { $0.id == id }) else { return false }
+              let alarm = state.alarms.first(where: { $0.id == id }), alarm.status != .needsChallenge else { return false }
         saving = true
-        defer { saving = false }
+        defer { finishSaving() }
         do {
             let copies = try alarm.smartDuplicates(count: count, intervalMinutes: intervalMinutes, copyTests: copyTests).map(prepared)
             var next = state
@@ -213,6 +225,7 @@ final class AlarmStore {
     private func prepared(_ original: AlarmRecord) -> AlarmRecord {
         var record = original
         record.engine = nil
+        record.nativePrimaryID = record.isEnabled ? UUID() : nil
         record.challengeAlarmIDs = recoveryDates(record).map { _ in UUID() }
         return record
     }
@@ -223,7 +236,9 @@ final class AlarmStore {
     private func install(_ record: AlarmRecord) async throws {
         guard record.isEnabled else { return }
         if isUITesting { return }
-        try await service.schedule(record, tint: theme.accent)
+        var primary = record
+        primary.id = record.primaryAlarmID
+        try await service.schedule(primary, tint: theme.accent)
         for (id, date) in zip(record.challengeAlarmIDs ?? [], recoveryDates(record)) {
             try await service.schedule(recoveryRecord(record, id: id, date: date), tint: theme.accent)
         }
@@ -267,7 +282,8 @@ final class AlarmStore {
         } catch { errorMessage = error.localizedDescription; return false }
     }
     @discardableResult func remove(_ alarm: AlarmRecord) -> Bool {
-        guard !readOnly, !saving, ringing?.id != alarm.id else { return false }
+        guard !readOnly, !saving, ringing?.id != alarm.id,
+              let alarm = state.alarms.first(where: { $0.id == alarm.id }), alarm.status != .needsChallenge else { return false }
         do {
             try stopNativeAlarms(alarm, onlyAlerting: false)
             var next = state; next.alarms.removeAll { $0.id == alarm.id }
@@ -280,7 +296,7 @@ final class AlarmStore {
     }
     private func recoveryRecord(_ alarm: AlarmRecord, id: UUID, date: Date) -> AlarmRecord {
         var result = alarm
-        result.id = id; result.target = date; result.challengeAlarmIDs = nil
+        result.id = id; result.target = date; result.nativePrimaryID = nil; result.challengeAlarmIDs = nil
         if alarm.days.isEmpty { result.repeatDays = [] }
         else {
             let calendar = Calendar.current
@@ -291,11 +307,11 @@ final class AlarmStore {
         }
         return result
     }
-    func setEnabled(_ alarm: AlarmRecord, _ enabled: Bool) async {
-        guard !readOnly, !saving, ringing?.id != alarm.id,
-              let original = state.alarms.first(where: { $0.id == alarm.id }) else { return }
+    func setEnabled(_ id: UUID, _ enabled: Bool) async {
+        guard !readOnly, !saving, ringing?.id != id,
+              let original = state.alarms.first(where: { $0.id == id }), original.status != .needsChallenge else { return }
         saving = true
-        defer { saving = false }
+        defer { finishSaving() }
         do {
             var record = original
             record.enabled = enabled; record.status = .scheduled
@@ -312,7 +328,7 @@ final class AlarmStore {
     private func migrateLegacyAudioAlarms() async {
         guard !readOnly, !saving else { return }
         saving = true
-        defer { saving = false }
+        defer { finishSaving() }
         for original in state.alarms where original.requiresSystemMigration {
             do {
                 var record = original
@@ -350,9 +366,9 @@ final class AlarmStore {
     func observeAlarms() async {
         await migrateLegacyAudioAlarms()
         refresh()
-        for await alarms in service.manager.alarmUpdates {
+        for await _ in service.manager.alarmUpdates {
             if Task.isCancelled { return }
-            reconcile(alarms)
+            refresh()
         }
     }
     func observeAuthorization() async {
@@ -379,12 +395,18 @@ final class AlarmStore {
         // the authorization request has returned. Do not query AlarmKit then.
         guard !service.isRequestingAuthorization else { return }
         authorization = service.manager.authorizationState
-        guard !saving else { return }
+        guard !saving else { refreshAfterSave = true; return }
+        refreshAfterSave = false
+        guard authorization == .authorized || isUITesting else { return }
         do {
             let hasSavedAlarms = !state.alarms.isEmpty
             reconcile(hasSavedAlarms && authorization == .authorized ? try service.manager.alarms : [])
         }
         catch { errorMessage = "Could not read iOS alarms: \(error.localizedDescription)" }
+    }
+    private func finishSaving() {
+        saving = false
+        if refreshAfterSave && !finishing { refresh() }
     }
     private func reconcile(_ nativeAlarms: [Alarm]) {
         systemIDs = Set(nativeAlarms.map(\.id))
@@ -415,13 +437,14 @@ final class AlarmStore {
                 if challengeSoundEnabled, let record = currentRecord, !nativeAlertIsSounding(record) { playChallengeSound(record) }
             }
         }
-        if ringing == nil,
-           let nextAlarm = orderedAlarms.first(where: {  $0.isEnabled && (nativeAlertIsSounding($0) || $0.status == .needsChallenge) }) {
+        if ringing == nil, let nextAlarm = AlarmReconciliation.nextPending(
+            state.alarms, savedOwner: state.challengeSession?.owner, alertingIDs: alertingIDs
+        ) {
             begin(nextAlarm)
         }
     }
     func begin(_ alarm: AlarmRecord) {
-        guard !finishing, alarm.isEnabled, !alarm.requiresSystemMigration else { return }
+        guard !finishing, ringing == nil, alarm.isEnabled, !alarm.requiresSystemMigration else { return }
         sound.stop()
         ringing = alarm
         var restored = state.challengeSession.flatMap { $0.owner == alarm.id ? $0.challenge : nil }
@@ -499,12 +522,13 @@ final class AlarmStore {
                 if alarm.isTimer { next.alarms.removeAll { $0.id == alarm.id } }
                 else if let index = next.alarms.firstIndex(where: { $0.id == alarm.id }) {
                     next.alarms[index].enabled = false
+                    next.alarms[index].nativePrimaryID = nil
                     next.alarms[index].challengeAlarmIDs = nil
                     next.alarms[index].status = .scheduled
                 }
                 guard commit(next) else { return }
                 endChallengeSession(); message = nil
-                if !alarm.isTimer && !alarm.days.isEmpty { await setEnabled(alarm, true) }
+                if !alarm.isTimer && !alarm.days.isEmpty { await setEnabled(alarm.id, true) }
                 didFinish = true
             } catch { errorMessage = "Could not stop the iOS alarm: \(error.localizedDescription)" }
         }
@@ -588,7 +612,7 @@ final class AlarmStore {
                     guard !Task.isCancelled, watchdogRevision == revision, ringing?.id == alarm.id else { return }
                     var timeoutAlarm = alarm
                     timeoutAlarm.id = pair.0; timeoutAlarm.target = pair.1
-                    timeoutAlarm.challengeAlarmIDs = nil; timeoutAlarm.repeatDays = []
+                    timeoutAlarm.nativePrimaryID = nil; timeoutAlarm.challengeAlarmIDs = nil; timeoutAlarm.repeatDays = []
                     try await service.schedule(timeoutAlarm, tint: theme.accent)
                     systemIDs.insert(pair.0)
                     // A newer generation owns cleanup of older IDs. Leave these

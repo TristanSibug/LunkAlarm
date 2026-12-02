@@ -26,7 +26,11 @@ class AlarmController(private val context: Context, val repository: AlarmReposit
     private fun install(record: AlarmRecord, original: AlarmRecord?, newDraft: AlarmDraft? = null) {
         if (record.enabled) requireScheduleAccess()
         val before = repository.state.value
-        repository.update { it.copy(alarms = it.alarms.filterNot { a -> a.id == record.id } + record, draft = newDraft ?: it.draft) }
+        repository.update { state ->
+            val alarms = if (original == null) state.alarms + record
+                else state.alarms.map { if (it.id == record.id) record else it }
+            state.copy(alarms = alarms, draft = newDraft ?: state.draft)
+        }
         try {
             scheduler.cancel(record.id); scheduler.schedule(record)
         } catch (failure: Exception) {
@@ -66,15 +70,18 @@ class AlarmController(private val context: Context, val repository: AlarmReposit
             throw failure
         }
     }
-    fun enable(record: AlarmRecord, enabled: Boolean): Boolean = withError {
+    fun enable(id: String, enabled: Boolean): Boolean = withError {
+        val record = checkNotNull(repository.state.value.alarms.firstOrNull { it.id == id }) { "This alarm was deleted." }
         check(!record.active)
         val copy = if (enabled) record.duplicate(System.currentTimeMillis(), SystemClock.elapsedRealtime(), scheduler.boot).copy(id = record.id, enabled = true)
             else record.copy(enabled = false, error = null)
         install(copy, record)
     }
     fun trigger(id: String) {
-        val alarm = repository.state.value.alarms.firstOrNull { it.id == id && it.enabled } ?: return
-        if (!alarm.active) repository.update { state ->
+        val alarm = repository.state.value.alarms.firstOrNull { it.id == id && it.enabled && !it.active } ?: return
+        // A delayed duplicate delivery must not activate a freshly rearmed repeat.
+        if (alarm.remaining(System.currentTimeMillis(), SystemClock.elapsedRealtime(), scheduler.boot) > 0) return
+        repository.update { state ->
             val alarms = state.alarms.map { if (it.id == id) it.copy(active = true, error = null) else it }
             state.copy(alarms = alarms, session = state.session ?: AlarmSession(id, WakeChallenge.create(alarm.draft), boot = scheduler.boot))
         }

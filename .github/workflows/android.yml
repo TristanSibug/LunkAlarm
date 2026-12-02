@@ -1,7 +1,7 @@
 name: Native Android app
 on:
   push:
-    branches: [main]
+    branches: [main, fixes/alarm-order-queue]
     paths: ['android/**', '.github/workflows/android.yml']
   pull_request:
     paths: ['android/**', '.github/workflows/android.yml']

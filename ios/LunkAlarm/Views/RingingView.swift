@@ -21,6 +21,7 @@ struct RingingView: View {
                                 submitCode: store.submitCode, submitDigits: store.submitMathDigits, place: store.placePiece,
                                 mine: { store.mineAction(cell: $0, flag: $1, chord: $2) }, sudoku: { store.sudokuAction(cell: $0, digit: $1) },
                                 submitStroop: store.submitStroop)
+                                .id(store.ringing?.id)
                         }
                     }
                     Text("Complete the tests to stop LunkAlarm. iOS also provides its own alarm controls.")

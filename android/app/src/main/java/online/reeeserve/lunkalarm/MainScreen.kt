@@ -335,13 +335,15 @@ private enum class ClockFont(val id: String, val title: String, val family: Font
             }
             if (state.alarms.isEmpty()) item { Text("No alarms yet. Tap + to add one.", color = theme.muted, modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp)) }
             listOf(true, false).forEach { timer ->
-                val records = state.alarms.filter { it.draft.timer == timer }.sortedBy { it.target }
+                val records = state.alarms.filter { it.draft.timer == timer }.sortedBy {
+                    if (timer) it.target else (it.draft.hour * 60 + it.draft.minute).toLong()
+                }
                 if (records.isNotEmpty()) {
                     item(key = if (timer) "timers-heading" else "alarms-heading") {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(if (timer) "Timers" else "Alarms", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = theme.text,
                                 modifier = Modifier.testTag(if (timer) "timers-heading" else "alarms-heading"))
-                            val next = records.filter { it.enabled && it.error == null }.minByOrNull { it.target }
+                            val next = records.filter { it.enabled && !it.active && it.error == null }.minByOrNull { it.target }
                             Text(next?.let { (if (timer) "Next timer " else "Next alarm ") + Instant.ofEpochMilli(it.target).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(if (state.use24Hour) "MMM d, HH:mm" else "MMM d, h:mm a")) }
                                 ?: (if (timer) "No upcoming timers" else "No upcoming alarms"), color = theme.muted, fontSize = 14.sp)
                         }
@@ -423,7 +425,7 @@ private enum class ClockFont(val id: String, val title: String, val family: Font
                         }
                     }
                 }
-                if (!alarm.draft.timer) Switch(checked = alarm.enabled, onCheckedChange = { controller.enable(alarm, it) }, enabled = !alarm.active,
+                if (!alarm.draft.timer) Switch(checked = alarm.enabled, onCheckedChange = { controller.enable(alarm.id, it) }, enabled = !alarm.active,
                     colors = SwitchDefaults.colors(checkedTrackColor = theme.accent2, checkedThumbColor = androidx.compose.ui.graphics.Color.White), modifier = Modifier.testTag("enabled-${alarm.id}"))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

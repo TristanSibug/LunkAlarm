@@ -72,12 +72,22 @@ public struct AlarmRecord: Codable, Identifiable, Equatable, Sendable {
     public var isEnabled: Bool { enabled != false }
     public var displayName: String { name ?? (isTimer ? "Timer" : "Alarm") }
     public var accessibleName: String { displayName.isEmpty ? (isTimer ? "Timer" : "Alarm") : displayName }
+    public static func listOrder(_ records: [AlarmRecord], timers: Bool, calendar: Calendar = .current) -> [AlarmRecord] {
+        records.filter { $0.isTimer == timers }.sorted { first, second in
+            if timers { return first.target < second.target }
+            return first.minuteOfDay(calendar) < second.minuteOfDay(calendar)
+        }
+    }
+    private func minuteOfDay(_ calendar: Calendar) -> Int {
+        let parts = calendar.dateComponents([.hour, .minute], from: target)
+        return (clockHour ?? parts.hour ?? 0) * 60 + (clockMinute ?? parts.minute ?? 0)
+    }
     public var timeDate: Date {
         Calendar.current.date(bySettingHour: clockHour ?? Calendar.current.component(.hour, from: target), minute: clockMinute ?? Calendar.current.component(.minute, from: target), second: 0, of: Date()) ?? target
     }
     public func duplicated(now: Date = Date(), calendar: Calendar = .current) throws -> AlarmRecord {
         var copy = self
-        copy.id = UUID(); copy.challengeAlarmIDs = nil; copy.status = .scheduled
+        copy.id = UUID(); copy.nativePrimaryID = nil; copy.challengeAlarmIDs = nil; copy.status = .scheduled
         if isTimer {
             let seconds = durationSeconds ?? min(AlarmScheduling.maximumDuration, max(1, Int(ceil(target.timeIntervalSince(now)))))
             copy.target = try AlarmScheduling.countdown(seconds: seconds, now: now)
@@ -103,6 +113,7 @@ public struct AlarmRecord: Codable, Identifiable, Equatable, Sendable {
         return try (1...count).map { index in
             var copy = self
             copy.id = UUID()
+            copy.nativePrimaryID = nil
             copy.challengeAlarmIDs = nil
             copy.status = .scheduled
             let offset = index * intervalMinutes
@@ -133,8 +144,10 @@ public struct AlarmRecord: Codable, Identifiable, Equatable, Sendable {
         }
     }
     public var days: [Int] { repeatDays ?? [] }
+    public var nativePrimaryID: UUID?
     public var challengeAlarmIDs: [UUID]?
-    public var nativeAlarmIDs: [UUID] { [id] + (challengeAlarmIDs ?? []) }
+    public var primaryAlarmID: UUID { nativePrimaryID ?? id }
+    public var nativeAlarmIDs: [UUID] { [primaryAlarmID] + (challengeAlarmIDs ?? []) }
     public var hasTests: Bool { typing || mathCount > 0 || wakeGames?.hasTests == true }
     public init(id: UUID = UUID(), target: Date, isTimer: Bool, ringtoneID: String,
                 soundFilename: String, soundName: String, typing: Bool, mathCount: Int,

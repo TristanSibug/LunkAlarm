@@ -315,6 +315,27 @@ final class AlarmInteractionTests: XCTestCase {
         capture(app, name: "ios-edit-seven-to-seven-thirty")
     }
 
+    @MainActor func testDuplicatesPreserveClockOrderAndToggleTheTappedAlarm() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-alarm-order"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["alarmSwipeHint"].waitForExistence(timeout: 10))
+        app.swipeUp(velocity: .fast)
+        let fourRow = app.buttons["Edit Four"]
+        let nineRow = app.buttons["Edit Nine"].firstMatch
+        XCTAssertTrue(fourRow.waitForExistence(timeout: 5))
+        let fourSwitch = app.switches["alarmEnabled-" + fourRow.identifier.replacingOccurrences(of: "editAlarm-", with: "")]
+        let nineSwitch = app.switches["Enable Nine"].firstMatch
+        app.buttons["Options for Nine"].tap()
+        app.buttons["Duplicate"].tap()
+        let nines = app.buttons.matching(NSPredicate(format: "label == 'Edit Nine'"))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: nines)], timeout: 5)
+        XCTAssertLessThan(fourRow.frame.minY, nineRow.frame.minY)
+        fourSwitch.tap()
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: fourSwitch)], timeout: 5)
+        XCTAssertEqual(nineSwitch.value as? String, "0")
+    }
+
     @MainActor func testMinuteWheelWrapsInBothDirectionsAndKeepsSavedValue() {
         let app = launch()
         openEditor(app)
