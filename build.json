@@ -1,7 +1,7 @@
 {
   "buildOnly": true,
-  "commit": "e2e83ac74fcb6921e3aebddebbe7589a1cb8f7e4",
-  "run": "https://github.com/TristanSibug/LunkAlarm/actions/runs/45173080327",
+  "commit": "f1d6e29cb0ceb15c22a0c20ac990314347f0d686",
+  "run": "https://github.com/TristanSibug/LunkAlarm/actions/runs/46885690671",
   "status": "success",
   "simulator": "skipped",
   "device": "success",
