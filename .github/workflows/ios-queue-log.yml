@@ -1,0 +1,31 @@
+name: Read iOS simulator startup diagnostic
+on:
+  push:
+    branches: [checks/ios-queue-log]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: '46874998474'
+          github-token: ${{ github.token }}
+          name: LunkAlarm-iOS
+          path: previous-build
+      - name: Report simulator startup errors
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = next(Path("previous-build").rglob("ios-launch.log"))
+          for line in path.read_text(errors="replace").splitlines()[-40:]:
+              lower = line.lower()
+              if any(term in lower for term in ("attempt failed", "could not boot", "timed out", "launchd", "unable to boot", "error domain", "exception", "error:", "simulator ready", "simctl launch", "simctl install")):
+                  if any(term in lower for term in ("token", "authorization", "secret", "password")) or "://" in line:
+                      continue
+                  detail = line[:480].replace("%", "%25").replace("\r", "%0D")
+                  print(f"::warning title=Previous simulator startup::{detail}")
+          PY
