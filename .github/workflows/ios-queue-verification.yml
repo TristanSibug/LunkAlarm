@@ -1,0 +1,103 @@
+name: Verify iOS alarm order and queue
+on:
+  push:
+    branches: [checks/ios-alarm-queue]
+    paths: ['ios/**', '.github/workflows/ios-queue-verification.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ios-queue-verification-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Retrieve the previous simulator startup log
+        uses: actions/download-artifact@v5
+        continue-on-error: true
+        with:
+          run-id: '46874998474'
+          github-token: ${{ github.token }}
+          name: LunkAlarm-iOS
+          path: previous-build
+      - name: Inspect the previous simulator failure
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          logs = list(Path("previous-build").rglob("ios-launch.log"))
+          if logs:
+              lines = logs[0].read_text(errors="replace").splitlines()
+              for line in lines[-24:]:
+                  print(line)
+              failures = [line for line in lines if any(term in line.lower() for term in (
+                  "error", "timed out", "could not boot", "attempt failed", "unable to boot"
+              ))]
+              for line in failures[-6:]:
+                  escaped = line[:380].replace("%", "%25").replace("\r", "%0D")
+                  print(f"::notice title=Previous simulator startup::{escaped}")
+          else:
+              print("::notice title=Previous simulator startup::Previous startup log unavailable")
+          PY
+      - name: Select Xcode and an installed iOS 26 simulator
+        run: |
+          set -euo pipefail
+          xcode_path=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort -V | tail -1)
+          test -n "$xcode_path"
+          sudo xcode-select -s "$xcode_path/Contents/Developer"
+          xcodebuild -version
+          xcrun simctl list devices available --json > ios-test-devices.json
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          devices = json.loads(Path("ios-test-devices.json").read_text())["devices"]
+          phones = [(runtime, item) for runtime, items in devices.items() if "iOS-26" in runtime
+                    for item in items if item["name"].startswith("iPhone")]
+          if not phones:
+              raise SystemExit("No installed iOS 26 iPhone simulator found")
+          runtime, device = max(phones, key=lambda entry: (
+              tuple(int(value) for value in entry[0].split("iOS-")[1].split("-")),
+              entry[1]["name"] in {"iPhone 17", "iPhone 16"},
+          ))
+          print(f"Selected {device['name']} with {runtime}")
+          with open(os.environ["GITHUB_ENV"], "a") as output:
+              print(f"LUNK_TEST_SIMULATOR={device['udid']}", file=output)
+          PY
+      - name: Verify duplication, toggle identity and two queued sets
+        timeout-minutes: 14
+        run: |
+          set -o pipefail
+          xcodebuild test -project ios/LunkAlarm.xcodeproj -scheme LunkAlarm \
+            -destination "platform=iOS Simulator,id=$LUNK_TEST_SIMULATOR" -destination-timeout 180 \
+            -configuration Debug -derivedDataPath artifacts/ios-ui \
+            -resultBundlePath artifacts/ios-queue.xcresult -parallel-testing-enabled NO \
+            -only-testing:LunkAlarmUITests/AlarmInteractionTests/testDuplicatesPreserveClockOrderAndToggleTheTappedAlarm \
+            -only-testing:LunkAlarmUITests/AlarmInteractionTests/testTwoQueuedAlarmsFinishExactlyOneSetEach \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ios-queue-test.log
+      - name: Summarize verification results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("ios-queue-test.log")
+          if path.exists():
+              lines = path.read_text(errors="replace").splitlines()
+              results = [line for line in lines if "Test Case '" in line or " error:" in line or
+                         "TEST SUCCEEDED" in line or "TEST FAILED" in line or "failed to boot" in line.lower()]
+              for line in results[-12:]:
+                  escaped = line[:500].replace("%", "%25").replace("\r", "%0D")
+                  print(f"::notice title=iOS verification::{escaped}")
+          PY
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: ios-queue-verification
+          path: |
+            previous-build/ios-launch.log
+            ios-test-devices.json
+            ios-queue-test.log
+            artifacts/ios-queue.xcresult
