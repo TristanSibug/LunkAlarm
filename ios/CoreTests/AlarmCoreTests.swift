@@ -78,7 +78,7 @@ final class AlarmCoreTests: XCTestCase {
     }
 
     func testCardDaysOnlyListSelectedDays() {
-        XCTAssertNil(AlarmRoutine.cardDays([]))
+        XCTAssertEqual(AlarmRoutine.cardDays([]), "Once")
         XCTAssertEqual(AlarmRoutine.summary([]), "Once")
         XCTAssertEqual(AlarmRoutine.cardDays([6, 3]), "Tue · Fri")
         XCTAssertEqual(AlarmRoutine.cardDays([1, 7]), "Sun · Sat")

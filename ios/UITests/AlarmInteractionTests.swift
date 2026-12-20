@@ -469,7 +469,7 @@ final class AlarmInteractionTests: XCTestCase {
         app.buttons["Tuesday"].tap()
         app.buttons["Friday"].tap()
     }
-    @MainActor func testCardsShowOnlySelectedDaysOrDailyAndLeaveOnceBlank() {
+    @MainActor func testCardsShowDailySelectedDaysAndOnce() {
         let app = launch()
         openEditor(app)
         saveEditor(app)
@@ -498,7 +498,7 @@ final class AlarmInteractionTests: XCTestCase {
         saveEditor(app)
         XCTAssertFalse(app.staticTexts["alarmDaily-\(id)"].exists)
         XCTAssertFalse(app.staticTexts["alarmWeekdays-\(id)"].exists)
-        XCTAssertFalse(app.staticTexts["Once"].exists)
+        XCTAssertEqual(app.staticTexts["alarmOnce-\(id)"].label, "Once")
         XCTAssertTrue(app.buttons["Options for Alarm"].exists)
     }
     @MainActor func testFiveNewThemesRenderClockAndRepeatCards() {

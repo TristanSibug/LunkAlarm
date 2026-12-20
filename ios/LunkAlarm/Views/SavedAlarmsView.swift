@@ -107,12 +107,11 @@ struct SavedAlarmsView: View {
                 if alarm.isTimer {
                     Text("Rings at " + alarm.target.formatted(date: .omitted, time: .shortened))
                         .font(.system(size: 11)).foregroundStyle(theme.muted).frame(maxWidth: .infinity, alignment: .leading)
-                } else if let days = AlarmRoutine.cardDays(alarm.days) {
-                    Text(days).font(.system(size: 12)).foregroundStyle(theme.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier(alarm.days.count == 7 ? "alarmDaily-\(id)" : "alarmWeekdays-\(id)")
                 } else {
-                    Spacer()
+                    let labelID = alarm.days.isEmpty ? "alarmOnce" : (alarm.days.count == 7 ? "alarmDaily" : "alarmWeekdays")
+                    Text(AlarmRoutine.cardDays(alarm.days)).font(.system(size: 12)).foregroundStyle(theme.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("\(labelID)-\(id)")
                 }
                 Menu {
                     Button("Delete", role: .destructive) { store.remove(alarm) }

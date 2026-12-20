@@ -45,7 +45,7 @@ The workflow also updates an [`ios-build-reports` branch](https://github.com/Tri
 
 AlarmKit schedules alerts with iOS, so LunkAlarm can be closed when the alarm rings. The app requests AlarmKit permission. One-time alarms and countdowns use fixed deadlines. Daily and selected-day alarms follow the local clock through AlarmKit weekly schedules.
 
-Time-of-day selection uses the next matching local time. A nonexistent daylight-saving time moves to the next valid time. A repeated time uses the first future occurrence. Saved cards leave the repeat area blank for one-time alarms, list only selected days (for example, Tue · Fri), and show Daily for all seven days. The editor still shows all seven weekday controls.
+Time-of-day selection uses the next matching local time. A nonexistent daylight-saving time moves to the next valid time. A repeated time uses the first future occurrence. Saved cards show Once for one-time alarms, list only selected days (for example, Tue · Fri), and show Daily for all seven days. The editor still shows all seven weekday controls.
 
 LunkAlarm checks the deadline iOS returns when scheduling a one-time alarm. On refresh, it cancels obsolete LunkAlarm alerts and attempts to replace a future one-time alarm if the system reports an early alert or a conflicting deadline. These checks run while the app is running. Only iOS can deliver the Lock Screen alarm while the app is suspended.
 
