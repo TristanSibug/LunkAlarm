@@ -22,6 +22,7 @@ final class AlarmStore {
     private var alertingIDs = Set<UUID>()
     private var isActive = false
     private var refreshAfterSave = false
+    private var attemptedRepairs = Set<UUID>()
     private var isUITesting = false
     private let hasSavedStateAtLaunch: Bool
     private var muteOnReturn = false
@@ -409,10 +410,38 @@ final class AlarmStore {
         refreshAfterSave = false
         guard authorization == .authorized || isUITesting else { return }
         do {
-            let hasSavedAlarms = !state.alarms.isEmpty
-            reconcile(hasSavedAlarms && authorization == .authorized ? try service.manager.alarms : [])
+            guard !isUITesting else { reconcile([]); return }
+            guard !readOnly, FileManager.default.fileExists(atPath: repository.url.path) else { return }
+            let alarms = try service.manager.alarms
+            let obsolete = AlarmReconciliation.obsoleteIDs(state.alarms, systemIDs: Set(alarms.map(\.id)))
+            for alarm in alarms where obsolete.contains(alarm.id) {
+                do { try cancelNative(alarm) }
+                catch { errorMessage = "Could not cancel an outdated iOS alarm: \(error.localizedDescription)" }
+            }
+            let current = alarms.filter { !obsolete.contains($0.id) }
+            reconcile(current)
+            repairOneShotSchedules(current)
         }
         catch { errorMessage = "Could not read iOS alarms: \(error.localizedDescription)" }
+    }
+    private func repairOneShotSchedules(_ alarms: [Alarm]) {
+        let now = Date()
+        let schedules = Dictionary(uniqueKeysWithValues: alarms.map { ($0.id, service.snapshot($0)) })
+        let repairs = state.alarms.filter {
+            !attemptedRepairs.contains($0.id) && AlarmReconciliation.needsRepair($0, schedules: schedules, now: now)
+        }
+        guard !repairs.isEmpty else { return }
+        saving = true
+        Task {
+            defer { finishSaving() }
+            for record in repairs where state.alarms.contains(record) && record.target > Date() {
+                // Bound retries if iOS repeatedly reports a different deadline.
+                attemptedRepairs.insert(record.id)
+                var replacement = record
+                replacement.status = .scheduled
+                _ = await persistDefinition(replacement, replacing: record)
+            }
+        }
     }
     private func finishSaving() {
         saving = false
@@ -551,16 +580,18 @@ final class AlarmStore {
         let ids = Set(alarm.nativeAlarmIDs)
         for native in try service.manager.alarms where ids.contains(native.id) {
             if onlyAlerting && native.state != .alerting { continue }
-            if native.state == .alerting {
-                try service.stop(id: native.id)
-                // Stopping a weekly occurrence may preserve its future schedule.
-                // Delete/disable/completion must cancel that retained schedule too.
-                if !onlyAlerting, try service.manager.alarms.contains(where: { $0.id == native.id }) {
-                    try service.cancel(id: native.id)
-                }
-            } else { try service.cancel(id: native.id) }
+            if onlyAlerting { try service.stop(id: native.id) }
+            else { try cancelNative(native) }
             systemIDs.remove(native.id); alertingIDs.remove(native.id)
         }
+    }
+    private func cancelNative(_ native: Alarm) throws {
+        if native.state == .alerting {
+            try service.stop(id: native.id)
+            // Stopping a weekly occurrence can leave its schedule in place.
+            guard try service.manager.alarms.contains(where: { $0.id == native.id }) else { return }
+        }
+        try service.cancel(id: native.id)
     }
     func setChallengeSound(_ enabled: Bool) {
         guard let alarm = currentRecord else { return }

@@ -469,7 +469,7 @@ final class AlarmInteractionTests: XCTestCase {
         app.buttons["Tuesday"].tap()
         app.buttons["Friday"].tap()
     }
-    @MainActor func testRepeatDaysUseSelectedCirclesAndAllDaysUseDaily() {
+    @MainActor func testCardsShowOnlySelectedDaysOrDailyAndLeaveOnceBlank() {
         let app = launch()
         openEditor(app)
         saveEditor(app)
@@ -483,15 +483,8 @@ final class AlarmInteractionTests: XCTestCase {
         chooseCustomRepeatDays(app)
         saveEditor(app)
         XCTAssertFalse(app.staticTexts["alarmDaily-\(id)"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["alarmWeekdays-\(id)"].exists)
-        for day in 1...7 {
-            let badge = app.descendants(matching: .any)["alarmDay-\(id)-\(day)"]
-            XCTAssertTrue(badge.exists)
-            XCTAssertEqual(badge.value as? String, [3, 6].contains(day) ? "Selected" : "Not selected")
-        }
-        XCTAssertFalse(app.staticTexts["Tue"].exists)
-        XCTAssertFalse(app.staticTexts["Tue · Fri"].exists)
-        capture(app, name: "ios-repeat-selected-circles")
+        XCTAssertEqual(app.staticTexts["alarmWeekdays-\(id)"].label, "Tue · Fri")
+        capture(app, name: "ios-repeat-selected-days")
         edit.tap()
         let daily = app.buttons["dailyRepeat"]
         for _ in 0..<5 where !daily.isHittable { app.swipeUp(velocity: .slow) }
@@ -499,6 +492,14 @@ final class AlarmInteractionTests: XCTestCase {
         saveEditor(app)
         XCTAssertTrue(app.staticTexts["alarmDaily-\(id)"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["alarmWeekdays-\(id)"].exists)
+        edit.tap()
+        for _ in 0..<5 where !daily.isHittable { app.swipeUp(velocity: .slow) }
+        daily.tap()
+        saveEditor(app)
+        XCTAssertFalse(app.staticTexts["alarmDaily-\(id)"].exists)
+        XCTAssertFalse(app.staticTexts["alarmWeekdays-\(id)"].exists)
+        XCTAssertFalse(app.staticTexts["Once"].exists)
+        XCTAssertTrue(app.buttons["Options for Alarm"].exists)
     }
     @MainActor func testFiveNewThemesRenderClockAndRepeatCards() {
         let app = launch()

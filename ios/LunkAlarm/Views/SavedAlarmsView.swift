@@ -107,30 +107,12 @@ struct SavedAlarmsView: View {
                 if alarm.isTimer {
                     Text("Rings at " + alarm.target.formatted(date: .omitted, time: .shortened))
                         .font(.system(size: 11)).foregroundStyle(theme.muted).frame(maxWidth: .infinity, alignment: .leading)
-                } else if alarm.days.count == 7 {
-                    Text("Daily").font(.system(size: 12)).foregroundStyle(theme.muted)
+                } else if let days = AlarmRoutine.cardDays(alarm.days) {
+                    Text(days).font(.system(size: 12)).foregroundStyle(theme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("alarmDaily-\(alarm.id)")
+                        .accessibilityIdentifier(alarm.days.count == 7 ? "alarmDaily-\(id)" : "alarmWeekdays-\(id)")
                 } else {
-                    HStack(spacing: 0) {
-                        ForEach(1...7, id: \.self) { day in
-                            let selected = alarm.days.contains(day)
-                            Text(["S", "M", "T", "W", "T", "F", "S"][day - 1])
-                                .font(.system(size: 11, weight: selected ? .semibold : .regular))
-                                .foregroundStyle(selected ? theme.accent : theme.muted)
-                                .frame(width: 26, height: 26)
-                                .background(Circle().fill(selected ? theme.accent.opacity(0.08) : .clear))
-                                .overlay(Circle().strokeBorder(selected ? theme.accent : .clear, lineWidth: 1.3))
-                                .frame(maxWidth: .infinity)
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel(["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][day - 1])
-                                .accessibilityValue(selected ? "Selected" : "Not selected")
-                                .accessibilityAddTraits(selected ? .isSelected : [])
-                                .accessibilityIdentifier("alarmDay-\(alarm.id)-\(day)")
-                        }
-                    }.frame(maxWidth: .infinity)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier("alarmWeekdays-\(alarm.id)")
+                    Spacer()
                 }
                 Menu {
                     Button("Delete", role: .destructive) { store.remove(alarm) }

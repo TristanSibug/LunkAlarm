@@ -3,6 +3,89 @@ import XCTest
 @testable import LunkAlarmCore
 
 final class AlarmCoreTests: XCTestCase {
+    func testOneShotAt1030AMAcrossMidnightAndNoon() throws {
+        for zone in ["Asia/Manila", "America/New_York", "Australia/Adelaide"] {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            // The US spring transition changes the elapsed time from midnight.
+            func date(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
+                calendar.date(from: DateComponents(year: 2026, month: 3, day: day, hour: hour, minute: minute))!
+            }
+            let morning = date(8, 10, 30)
+            for now in [date(7, 23, 59), date(8, 0, 0), date(8, 10, 29)] {
+                XCTAssertEqual(try AlarmRoutine.next(hour: 10, minute: 30, days: [], now: now, calendar: calendar), morning)
+            }
+            XCTAssertEqual(try AlarmRoutine.next(hour: 10, minute: 30, days: [], now: morning, calendar: calendar), date(9, 10, 30))
+            XCTAssertEqual(try AlarmRoutine.next(hour: 0, minute: 0, days: [], now: morning, calendar: calendar), date(9, 0, 0))
+            XCTAssertEqual(try AlarmRoutine.next(hour: 12, minute: 0, days: [], now: morning, calendar: calendar), date(8, 12, 0))
+        }
+    }
+
+    func testMidnightAlertCannotStartFutureOneShotOrItsWakeTests() throws {
+        let midnight = Date(timeIntervalSince1970: 0)
+        let morning = midnight.addingTimeInterval(10 * 3600 + 30 * 60)
+        var alarm = AlarmRecord(target: morning, isTimer: false, ringtoneID: "siren",
+                                soundFilename: "siren.wav", soundName: "Siren", typing: false, mathCount: 0)
+        alarm.clockHour = 10; alarm.clockMinute = 30; alarm.repeatDays = []
+        alarm.nativePrimaryID = UUID()
+        let primary = alarm.primaryAlarmID
+        XCTAssertNil(AlarmReconciliation.nextPending([alarm], savedOwner: nil, alertingIDs: [primary], now: midnight))
+        XCTAssertEqual(AlarmReconciliation.nextPending([alarm], savedOwner: nil, alertingIDs: [primary], now: morning), alarm)
+
+        alarm.typing = true
+        let recovery = [UUID(), UUID(), UUID()]
+        alarm.challengeAlarmIDs = recovery
+        typealias Schedule = AlarmReconciliation.SystemSchedule
+        var schedules = [primary: Schedule(fixedDate: morning, alerting: false)]
+        for (id, offset) in zip(recovery, [20.0, 40, 60]) {
+            schedules[id] = Schedule(fixedDate: morning.addingTimeInterval(offset), alerting: false)
+        }
+        XCTAssertFalse(AlarmReconciliation.needsRepair(alarm, schedules: schedules, now: midnight))
+        XCTAssertFalse(AlarmReconciliation.needsRepair(alarm, schedules: [:], now: midnight))
+        schedules[primary] = Schedule(fixedDate: midnight, alerting: false)
+        XCTAssertTrue(AlarmReconciliation.needsRepair(alarm, schedules: schedules, now: midnight))
+        schedules[primary] = Schedule(fixedDate: morning, alerting: true)
+        XCTAssertTrue(AlarmReconciliation.needsRepair(alarm, schedules: schedules, now: midnight))
+        schedules[primary] = Schedule(fixedDate: morning, alerting: false)
+        schedules[recovery[0]] = Schedule(fixedDate: midnight, alerting: false)
+        XCTAssertTrue(AlarmReconciliation.needsRepair(alarm, schedules: schedules, now: midnight))
+        let ids = Set(alarm.nativeAlarmIDs)
+        let early = AlarmReconciliation.reconcile([alarm], systemIDs: ids, stoppedIDs: [alarm.id],
+                                                   now: midnight, alertingIDs: ids)
+        XCTAssertEqual(early, [alarm])
+        XCTAssertNil(AlarmReconciliation.nextPending(early, savedOwner: nil, alertingIDs: ids, now: midnight))
+        let due = AlarmReconciliation.reconcile(early, systemIDs: ids, stoppedIDs: [], now: morning, alertingIDs: [primary])
+        XCTAssertEqual(due.first?.status, .needsChallenge)
+        XCTAssertFalse(AlarmReconciliation.needsRepair(due[0], schedules: schedules, now: morning))
+        alarm.repeatDays = [2]
+        XCTAssertFalse(AlarmReconciliation.needsRepair(alarm, schedules: schedules, now: midnight))
+        alarm.repeatDays = []; alarm.isTimer = true
+        XCTAssertFalse(AlarmReconciliation.needsRepair(alarm, schedules: schedules, now: midnight))
+    }
+
+    func testCleanupPreservesCurrentAlarmsAndEveryQuestionGuard() {
+        var alarm = AlarmRecord(target: Date(), isTimer: false, ringtoneID: "siren",
+                                soundFilename: "siren.wav", soundName: "Siren", typing: true, mathCount: 0)
+        alarm.nativePrimaryID = UUID()
+        alarm.challengeAlarmIDs = [UUID(), UUID(), UUID(), UUID()]
+        var disabled = alarm
+        disabled.id = UUID(); disabled.enabled = false
+        disabled.nativePrimaryID = UUID(); disabled.challengeAlarmIDs = nil
+        let obsolete: Set<UUID> = [UUID(), alarm.id, disabled.primaryAlarmID]
+        let systemIDs = obsolete.union(alarm.nativeAlarmIDs)
+        XCTAssertEqual(AlarmReconciliation.obsoleteIDs([alarm, disabled], systemIDs: systemIDs), obsolete)
+        XCTAssertEqual(AlarmReconciliation.obsoleteIDs([], systemIDs: systemIDs), systemIDs)
+    }
+
+    func testCardDaysOnlyListSelectedDays() {
+        XCTAssertNil(AlarmRoutine.cardDays([]))
+        XCTAssertEqual(AlarmRoutine.summary([]), "Once")
+        XCTAssertEqual(AlarmRoutine.cardDays([6, 3]), "Tue · Fri")
+        XCTAssertEqual(AlarmRoutine.cardDays([1, 7]), "Sun · Sat")
+        XCTAssertEqual(AlarmRoutine.cardDays([2, 3, 4, 5, 6]), "Mon · Tue · Wed · Thu · Fri")
+        XCTAssertEqual(AlarmRoutine.cardDays(Array(1...7)), "Daily")
+    }
+
     func testSmartDuplicatesKeepOriginalAndSpaceOutCopiesWithOptionalTests() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!

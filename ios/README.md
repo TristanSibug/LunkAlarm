@@ -43,9 +43,11 @@ The workflow also updates an [`ios-build-reports` branch](https://github.com/Tri
 
 ## iOS alarm behavior
 
-AlarmKit schedules alerts with iOS; the app does not need to remain on screen for a scheduled alarm. It requests AlarmKit permission rather than ordinary notification permission. Both At a time and In how long resolve to one fixed system deadline, matching the website's one-shot behavior. Duration alarms use fixed schedules rather than a pausable countdown Live Activity, so no widget extension is required.
+AlarmKit schedules alerts with iOS, so LunkAlarm can be closed when the alarm rings. The app requests AlarmKit permission. One-time alarms and countdowns use fixed deadlines. Daily and selected-day alarms follow the local clock through AlarmKit weekly schedules.
 
-Time-of-day selection uses the next matching local time. A nonexistent daylight-saving time moves to the next valid time; a repeated time uses the first future occurrence. New time alarms support daily and selected-weekday repeats. Changing time zones after scheduling does not move a deadline to a new local hour.
+Time-of-day selection uses the next matching local time. A nonexistent daylight-saving time moves to the next valid time. A repeated time uses the first future occurrence. Saved cards leave the repeat area blank for one-time alarms, list only selected days (for example, Tue · Fri), and show Daily for all seven days. The editor still shows all seven weekday controls.
+
+LunkAlarm checks the deadline iOS returns when scheduling a one-time alarm. On refresh, it cancels obsolete LunkAlarm alerts and attempts to replace a future one-time alarm if the system reports an early alert or a conflicting deadline. These checks run while the app is running. Only iOS can deliver the Lock Screen alarm while the app is suspended.
 
 **iOS retains control of system alarm presentation and stopping.** LunkAlarm cannot suppress the system banner, automatically force itself over another app or the Lock Screen, or prevent force-quit. The wake-up-tests action opens LunkAlarm; entering tests pauses the system sound and starts a quiet timed answering session. Users can enable sound with the top-right switch. The timeout resets the tests and turns sound on; if the app is suspended, the separately scheduled system timeout alarm can alert instead. Returning from the background mutes sound for answering again. Finishing tests cancels the original alert and every timeout owned by that alarm. In-app answering audio uses media volume, which may differ from iOS alert volume. No public API locks these two system volume controls together.
 
@@ -68,6 +70,7 @@ The GitHub workflow also compiles simulator and device targets with signing disa
 Before distribution, test on a real iPhone:
 
 - Allow/deny/revoke Alarms permission; confirm failed scheduling is reported and never claimed successful.
+- Before midnight, set a one-time alarm for 12:00 AM, then edit it to 10:30 AM. Lock the phone. Verify silence at midnight, a single primary alert at 10:30 AM, and a disabled card after dismissal. Repeat with wake-up tests enabled and confirm recovery alerts only follow the morning alarm.
 - Add a ten-second alarm, return Home, lock the phone, and verify it alerts. Repeat with Silent Mode and Focus enabled, using the device's intended alarm volume.
 - Test all ten sounds and at least one imported WAV/MP3/M4A, including stereo input. Reject files over 2 MB or 30 seconds. Confirm old alarms retain earlier imported sounds.
 - Open from system UI, confirm tests start quietly, toggle sound, complete typing then math, try wrong answers and pasting, dismiss, and confirm removal. Let each type of test expire; confirm typing restarts, math progress returns to zero, and sound enables. Repeat with the app backgrounded/locked while muted, then confirm the system timeout alerts. Finish tests and verify no extra timeout alert remains. Repeat with the app initially terminated and multiple alarms due together.

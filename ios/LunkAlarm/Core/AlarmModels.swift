@@ -282,10 +282,14 @@ public enum AlarmRoutine {
         return date
     }
     public static func summary(_ days: [Int]) -> String {
-        if days.count == 7 { return "Daily" }
-        if days.isEmpty { return "Once" }
         if Set(days) == Set([2,3,4,5,6]) { return "Weekdays" }
         if Set(days) == Set([1,7]) { return "Weekends" }
+        return cardDays(days) ?? "Once"
+    }
+
+    public static func cardDays(_ days: [Int]) -> String? {
+        guard !days.isEmpty else { return nil }
+        if days.count == 7 { return "Daily" }
         let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
         return days.sorted().map { names[$0 - 1] }.joined(separator: " · ")
     }

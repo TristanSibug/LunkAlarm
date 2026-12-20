@@ -1,16 +1,18 @@
-# LunkAlarm 2.0.1 — Alarm Ordering and Wake-up Tests
+# LunkAlarm 2.0.2 — iOS Alarm Timing and Cleaner Alarm Cards
 
-This update keeps alarm cards in clock order after duplication and makes sure each alarm gets its own wake-up test set when it rings.
+This patch adds safeguards against early one-time alarms on iPhone and makes repeat schedules easier to read.
 
-### What's changed
+### What's changed on iOS
 
-- **Alarm list** · Cards sort by the time they display. A 4:00 AM card stays above a 9:00 AM card, even when the 9:00 AM alarm will ring first.
-- **Alarm switches** · Each switch controls its own alarm after adding, duplicating, or editing cards.
-- **Wake-up tests** · An alarm with tests starts one set per firing. Recovery alerts and repeated system callbacks stay with the same set. A duplicate can start its own set when it rings with tests enabled.
-- **Smart Duplicate** · Choose **Original only** to keep wake-up tests on the first alarm in the group.
+- LunkAlarm checks that iOS accepted the requested time when you save a one-time alarm.
+- When the app refreshes, it clears outdated alerts and tries to repair one-time alarms whose system schedule differs from the saved time.
+- Early alerts no longer start wake-up tests before a one-time alarm is due.
+- One-time alarm cards leave the repeat area blank. Repeating alarms show only the selected days, such as **Tue · Fri**, or **Daily** for all seven days.
+
+Open LunkAlarm once after updating so it can check your saved alarms.
 
 ### Downloads
 
-- **Android** · Install the attached `LunkAlarm-Android-2.0.1.apk` over your permanently signed 2.0 installation to keep your alarms, timers, and settings.
-- **iOS** · Sign and install the attached `LunkAlarm-iOS-2.0.1-unsigned.ipa` using your usual sideloading method.
+- **iOS 26 or later** · Sign and install `LunkAlarm-iOS-2.0.2-unsigned.ipa` using your usual sideloading method.
+- **Android 8.0 or later** · Install `LunkAlarm-Android-2.0.2.apk` over your signed 2.0.1 installation. Android functionality is unchanged.
 - **Website** · [Open LunkAlarm in your browser](https://alarm.tjesibug.online).

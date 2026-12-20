@@ -48,16 +48,27 @@ final class NativeAlarmService {
             schedule: schedule, attributes: attributes,
             stopIntent: stopIntent, secondaryIntent: alarm.hasTests ? nil : OpenLunkAlarmIntent(id: alarm.id),
             sound: .named(alarm.soundFilename))
-        _ = try await manager.schedule(id: alarm.id, configuration: configuration)
+        let accepted = try await manager.schedule(id: alarm.id, configuration: configuration)
+        if !alarm.isTimer && alarm.days.isEmpty && !snapshot(accepted).matches(alarm.target) {
+            try cancel(id: accepted.id)
+            throw NativeAlarmError.wrongDeadline
+        }
+    }
+    func snapshot(_ alarm: Alarm) -> AlarmReconciliation.SystemSchedule {
+        let date: Date?
+        if case .fixed(let fixed)? = alarm.schedule { date = fixed }
+        else { date = nil }
+        return .init(fixedDate: date, alerting: alarm.state == .alerting)
     }
     func cancel(id: UUID) throws { try manager.cancel(id: id) }
     func stop(id: UUID) throws { try manager.stop(id: id) }
 }
 
 enum NativeAlarmError: LocalizedError {
-    case permissionDenied, soundUnavailable, readOnly
+    case permissionDenied, soundUnavailable, readOnly, wrongDeadline
     var errorDescription: String? {
         switch self {
+        case .wrongDeadline: "iOS did not confirm the requested alarm time. Check the alarm and try again."
         case .permissionDenied: "Allow Alarms for LunkAlarm in iPhone Settings before adding an alarm."
         case .soundUnavailable: "That sound is unavailable. Choose another ringtone or import the file again."
         case .readOnly: "Saved data could not be loaded safely. Adding or changing alarms is disabled to protect it."
