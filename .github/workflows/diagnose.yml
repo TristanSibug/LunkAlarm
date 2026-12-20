@@ -1,0 +1,25 @@
+name: Check Android 2.0.2 build errors
+on:
+  push:
+    branches: [build/stage-2.0.2]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: LunkAlarm-Android
+          github-token: ${{ github.token }}
+          run-id: 50655688155
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for f in Path('.').rglob('android-build.log'):
+              for line in f.read_text().splitlines()[-35:]:
+                  if line.strip() and not any(x in line.lower() for x in ('password', 'secret', 'token', 'keystore')):
+                      print('::warning::'+line[:350].replace('%','%25'))
+          PY
+        shell: bash
