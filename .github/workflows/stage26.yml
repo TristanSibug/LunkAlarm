@@ -1,0 +1,72 @@
+name: Verify and stage LunkAlarm 2.0.2 draft
+on:
+  push:
+    branches: [build/stage-2.0.2-26]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SOURCE: 63199237d28cc5639fd94591ea6453fd81bbc735
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Check builds and fetch verified artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 50657939623 50655688155; do
+            api="repos/$GITHUB_REPOSITORY/actions/runs/$run"
+            expected="$SOURCE"
+            if [ "$run" = 50655688155 ]; then expected=c20def2eec29c2e0cf6ec0b9163d2d94424ab07e; fi
+            gh api "$api" | jq -e --arg sha "$expected" '.head_sha==$sha and .conclusion=="success"'
+            gh api "$api/artifacts" > "$run.json"
+            id=$(jq -er '.artifacts | map(select(.size_in_bytes>1000000)) | select(length==1) | .[0].id' "$run.json")
+            digest=$(jq -er '.artifacts | map(select(.size_in_bytes>1000000)) | .[0].digest | sub("^sha256:";"")' "$run.json")
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$run.zip"
+            echo "$digest  $run.zip" | sha256sum -c -
+            unzip -q "$run.zip" -d "$run"
+          done
+      - name: Check IPA metadata, APK identity and versions
+        run: |
+          set -euo pipefail
+          ipa=LunkAlarm-iOS-2.0.2-unsigned.ipa
+          apk=LunkAlarm-Android-2.0.2.apk
+          cp "50657939623/$ipa" .
+          apkfile=$(find 50655688155 -name "$apk" -type f -print -quit)
+          (cd "$(dirname "$apkfile")" && sha256sum -c SHA256SUMS.txt)
+          cp "$apkfile" .
+          echo "e4aaeb47d991d818280b4640786b754007801a16923bad71986bbb8d27dc65f0  $apk" | sha256sum -c -
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --print-certs "$apk" > signature.txt
+          python3 android/scripts/verify_apk.py signature.txt
+          "$tools/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='online.reeeserve.lunkalarm' versionCode='13' versionName='2.0.2'" badging.txt
+          python3 - "$ipa" <<'PY'
+          import zipfile,plistlib,sys,struct
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              root='Payload/LunkAlarm.app/'
+              p=plistlib.loads(z.read(root+'Info.plist'))
+              assert p['CFBundleIdentifier']=='online.reeeserve.LunkAlarm'
+              assert p['CFBundleShortVersionString']=='2.0.2'
+              assert p['CFBundleVersion']=='26'
+              assert p['DTPlatformName']=='iphoneos'
+              assert struct.unpack('<II',z.read(root+p['CFBundleExecutable'])[:8]) == (0xfeedfacf,0x100000c)
+              assert root+'_CodeSignature/CodeResources' not in z.namelist()
+          PY
+          sha256sum "$ipa" "$apk" | tee SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Create unpublished draft with both verified installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/lunkalarm-v2.0.2" --jq .object.sha)" = "$SOURCE"
+          tail -n +3 RELEASE_NOTES.md > body.md
+          gh release create lunkalarm-v2.0.2 --draft --target "$SOURCE" --title "$(sed -n '1s/^# //p' RELEASE_NOTES.md)" --notes-file body.md LunkAlarm-Android-2.0.2.apk LunkAlarm-iOS-2.0.2-unsigned.ipa
